@@ -181,6 +181,41 @@ was the last, as Chrome does; closing a tab behind leaves the shown one."
           (should (equal (lispm-browser-tabs) (list c))))
       (mapc #'kill-buffer (seq-filter #'buffer-live-p (list a b c d))))))
 
+(ert-deftest lispm-browser-test-bind-keys-guards-terminal-escape-sequences ()
+  "Binding `lispm-browser-keys' activates `M-[' and `M-]' only on graphic
+displays so text terminals keep their CSI escape sequences, while `C-c [' /
+`C-c ]' and `M-<left>' / `M-<right>' navigate in both."
+  (let ((map (make-sparse-keymap))
+        (custom (make-sparse-keymap)))
+    (lispm-browser-bind-keys map)
+    (lispm-browser-bind-keys custom `(("M-[" . ignore)
+                                      ("M-]" . ,(lispm-browser-graphic-binding #'ignore))))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) t)))
+      (should (eq (keymap-lookup map "M-[") #'lispm-browser-back))
+      (should (eq (keymap-lookup map "M-]") #'lispm-browser-forward))
+      (should (eq (keymap-lookup map "C-c [") #'lispm-browser-back))
+      (should (eq (keymap-lookup map "C-c ]") #'lispm-browser-forward))
+      (should (eq (keymap-lookup map "M-<left>") #'lispm-browser-back))
+      (should (eq (keymap-lookup map "M-<right>") #'lispm-browser-forward))
+      (should (eq (keymap-lookup custom "M-[") #'ignore))
+      (should (eq (keymap-lookup custom "M-]") #'ignore)))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&optional _) nil)))
+      (should-not (keymap-lookup map "M-["))
+      (should-not (keymap-lookup map "M-]"))
+      (should (eq (keymap-lookup map "C-c [") #'lispm-browser-back))
+      (should (eq (keymap-lookup map "C-c ]") #'lispm-browser-forward))
+      (should (eq (keymap-lookup map "M-<left>") #'lispm-browser-back))
+      (should (eq (keymap-lookup map "M-<right>") #'lispm-browser-forward))
+      (should-not (keymap-lookup custom "M-["))
+      (should-not (keymap-lookup custom "M-]"))
+      (let ((fkm (make-sparse-keymap)))
+        (keymap-set fkm "M-[ A" [up])
+        (with-temp-buffer
+          (use-local-map map)
+          (let ((local-function-key-map fkm)
+                (unread-command-events (list 27 ?\[ ?A)))
+            (should (equal (read-key-sequence nil) [up]))))))))
+
 ;;;; History and bookmarks
 
 (defmacro lispm-browser-test--with-places (&rest body)

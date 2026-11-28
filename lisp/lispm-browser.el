@@ -4,7 +4,7 @@
 
 ;; Author: Ryan.K
 ;; URL: https://github.com/LispMachineLab/lispm-browser
-;; Version: 0.4.1
+;; Version: 0.4.2
 ;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: hypermedia, comm
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
@@ -627,6 +627,10 @@ click on a tab closes it too."
 
 (defconst lispm-browser-keys
   '(("C-l" . lispm-browser-open-location)
+    ("M-<left>" . lispm-browser-back)
+    ("M-<right>" . lispm-browser-forward)
+    ("C-c [" . lispm-browser-back)
+    ("C-c ]" . lispm-browser-forward)
     ("M-l" . lispm-browser-open-location)
     ("M-[" . lispm-browser-back)
     ("M-]" . lispm-browser-forward)
@@ -639,17 +643,35 @@ click on a tab closes it too."
     ("M-}" . lispm-browser-next-tab)
     ("M-{" . lispm-browser-previous-tab)
     ("M-e" . lispm-browser-extensions-press))
-  "The keys of a page, Command keys where Command is Meta: Command-L opens an
-address, Command-[ and ] go back and forward, Command-D bookmarks the page,
-Command-B opens a bookmark, Command-Y a page visited.  Command-T opens a
-tab, Command-} and Command-{ go to the next and the previous.  Command-E
-presses an extension's button, see
+  "Default key bindings for a browser page.
+Command keys where Command is Meta: Command-L (`M-l' or `C-l') opens an
+address; Command-[ and ] (`M-[' and `M-]' on graphic displays, `C-c [' and
+`C-c ]' or `M-<left>' and `M-<right>' anywhere) go back and forward;
+Command-D bookmarks the page, Command-B opens a bookmark, Command-Y a page
+visited.  Command-T opens a tab, Command-} and Command-{ go to the next and
+the previous.  Command-E presses an extension's button, see
 `lispm-browser-extensions-press'.")
 
+(defun lispm-browser-graphic-binding (command)
+  "Return a keymap binding for COMMAND active only on graphic displays.
+On text terminals `M-[' (`ESC [') introduces CSI escape sequences."
+  (list 'menu-item "" command
+        :filter (lambda (cmd) (and (display-graphic-p) cmd))))
+
+(defun lispm-browser--graphic-guard-needed-p (key binding)
+  "Return non-nil when KEY with BINDING needs `lispm-browser-graphic-binding'."
+  (and (member key '("M-[" "M-]"))
+       (not (eq (car-safe binding) 'menu-item))))
+
 (defun lispm-browser-bind-keys (map &optional keys)
-  "Bind KEYS, by default `lispm-browser-keys', in keymap MAP."
+  "Bind KEYS, by default `lispm-browser-keys', in keymap MAP.
+Bindings on `M-[' and `M-]' are wrapped in `lispm-browser-graphic-binding'
+so text terminals keep their escape sequences."
   (pcase-dolist (`(,key . ,command) (or keys lispm-browser-keys))
-    (keymap-set map key command)))
+    (keymap-set map key
+                (if (lispm-browser--graphic-guard-needed-p key command)
+                    (lispm-browser-graphic-binding command)
+                  command))))
 
 ;;;; Each tab's buffer
 
