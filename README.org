@@ -60,13 +60,16 @@ The extension module is mostly ported from [[https://github.com/driceroland/Sear
 
 Command keys, as a Mac's browsers have them, where Command is Meta:
 
-| =C-l=, =M-l=               | open an address, or search                              |
-| =M-[=, =M-]=, =M-r=, =M-.= | back, forward, reload, stop                             |
-| =M-t=, =M-}=, =M-{=        | a new tab, the next, the previous                       |
-| =M-d=, =M-b=, =M-y=        | bookmark the page, open a bookmark, open a page visited |
-| =f=, =F=, =i=              | follow a hint, in a new tab; go to the first field      |
-| =M-e=                      | press an extension's button                             |
+| =C-l=, =M-l=                                      | open an address, or search                              |
+| =M-[=, =M-]=, =C-c [=, =C-c ]=, =M-r=, =M-.=     | back, forward, reload, stop                             |
+| =M-<left>=, =M-<right>=                           | back, forward                                           |
+| =M-t=, =M-}=, =M-{=                               | a new tab, the next, the previous                       |
+| =M-d=, =M-b=, =M-y=                               | bookmark the page, open a bookmark, open a page visited |
+| =f=, =F=, =i=                                     | follow a hint, in a new tab; go to the first field      |
+| =M-e=                                             | press an extension's button                             |
 
+On a text terminal =M-[= and =M-]= are left unbound so CSI escape sequences work undisturbed;
+=C-c [=, =C-c ]=, =M-<left>= and =M-<right>= go back and forward everywhere.
 ~(lispm-browser-setup 'none)~ binds none of them; ~lispm-browser-keys~ lists them.  Each
 extension action is also a command: ~lispm-browser-extensions-install~, ~lispm-browser-extensions-load-unpacked~,
 ~lispm-browser-extensions-pin~, ~lispm-browser-extensions-list~, ...
