@@ -4,7 +4,7 @@
 
 ;; Author: Ryan.K
 ;; URL: https://github.com/LispMachineLab/lispm-browser
-;; Version: 0.4.2
+;; Version: 0.4.3
 ;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: hypermedia, comm
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
@@ -109,23 +109,41 @@ on a graphical display, as a text terminal draws none."
        (fboundp 'xwidget-webkit-browse-url)
        (display-graphic-p)))
 
+(defun lispm-browser--local-path-p (input)
+  "Return non-nil when INPUT names an absolute or home-relative local path."
+  (and (stringp input)
+       (string-match-p "\\`\\(?:/\\|~\\(?:/\\|\\'\\)\\)" input)
+       t))
+
 (defun lispm-browser-normalize-url (url)
-  "Return URL with a scheme, https when it names none."
-  (if (string-match-p "\\`[[:alpha:]][[:alnum:]+.-]*://" url)
-      url
-    (concat "https://" url)))
+  "Return URL with a scheme: `file://' for local paths, else `https://'."
+  (cond ((lispm-browser--local-path-p url)
+         (browse-url-file-url (expand-file-name url)))
+        ((string-match-p "\\`[[:alpha:]][[:alnum:]+.-]*://" url)
+         url)
+        (t
+         (concat "https://" url))))
 
 (defun lispm-browser-input-url (input)
   "Return the address to visit for INPUT, typed as an address.
-A local host (localhost or 127.0.0.1, with any port or path) is served over
-http; input that names a scheme, or a dotted host without spaces, is an
-address; anything else is a search, see `lispm-browser-search-url'."
-  (cond ((string-match-p "\\`\\(localhost\\|127\\.0\\.0\\.1\\)\\([:/]\\|\\'\\)" input)
+A local file path (`/...' or `~/...') becomes a `file://' URL; a local
+host (localhost or 127.0.0.1, with any port or path) is served over http;
+input that names a scheme, or a dotted host without spaces, is an address;
+anything else is a search, see `lispm-browser-search-url'."
+  (cond ((lispm-browser--local-path-p input)
+         (browse-url-file-url (expand-file-name input)))
+        ((string-match-p "\\`\\(localhost\\|127\\.0\\.0\\.1\\)\\([:/]\\|\\'\\)" input)
          (concat "http://" input))
         ((or (string-match-p "\\`[a-z][a-z0-9+.-]*://" input)
              (and (string-match-p "\\." input) (not (string-match-p " " input))))
          (lispm-browser-normalize-url input))
         (t (format lispm-browser-search-url (url-hexify-string input)))))
+
+;;;###autoload
+(defun lispm-browser-open-file (file &optional new-window)
+  "Open local FILE (such as a PDF, HTML, or image) in the WebKit browser."
+  (interactive "fOpen file in browser: \nP")
+  (lispm-browser-browse-url (browse-url-file-url (expand-file-name file)) new-window))
 
 (defun lispm-browser-browse-url (url &optional new-window &rest _)
   "Open URL in a WebKit page when this Emacs has them, else in the system's
