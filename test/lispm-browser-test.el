@@ -48,6 +48,8 @@ a dotted host, over http for a local host, and searched for otherwise."
     (should (equal (lispm-browser-input-url "127.0.0.1") "http://127.0.0.1"))
     (should (equal (lispm-browser-input-url "example.com/a") "https://example.com/a"))
     (should (equal (lispm-browser-input-url "file:///tmp/a.html") "file:///tmp/a.html"))
+    (should (equal (lispm-browser-input-url "/tmp/spec.pdf") "file:///tmp/spec.pdf"))
+    (should (equal (lispm-browser-normalize-url "/tmp/a b.pdf") "file:///tmp/a%20b.pdf"))
     (should (equal (lispm-browser-input-url "lisp machines") "https://search.example/?q=lisp%20machines"))))
 
 (ert-deftest lispm-browser-test-tabs-keep-their-order ()
