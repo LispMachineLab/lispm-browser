@@ -10,6 +10,7 @@ cause.  In code, the package and prefix are ~lispm-browser~.
 
 * The LispM projects
 
+| [[https://github.com/LispMachineLab/lispm][lispm]]           | top-level umbrella and release manifest (=components.eld=)        |
 | [[https://github.com/LispMachineLab/lispm-agent][lispm-agent]]     | AI agents inside Emacs                                            |
 | [[https://github.com/LispMachineLab/lispm-desktop][lispm-desktop]]   | Emacs as a Mac OS 9 desktop, set up as a workspace for agents     |
 | *lispm-browser* | a WebKit browser in Emacs, with keyboard hints and Chrome extensions (this repository) |
