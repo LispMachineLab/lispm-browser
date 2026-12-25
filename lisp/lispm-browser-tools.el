@@ -363,7 +363,7 @@ INCLUDE-LINKS controls whether interactive elements are included."
     if (/^[0-9]+$/.test(sel)) {
       var arr = window.__lmb_els || [];
       var hit = arr[parseInt(sel, 10) - 1];
-      return hit ? [hit] : [];
+      return (hit && hit.isConnected) ? [hit] : [];
     }
     return Array.from(document.querySelectorAll(sel));
   }
@@ -435,7 +435,18 @@ INCLUDE-LINKS controls whether interactive elements are included."
       return JSON.stringify(base);
     }
     if (cfg.mode === 'html') {
-      base.html = slice.map(function (el) { return el.outerHTML || ''; }).join('\\n').slice(0, cfg.maxChars);
+      base.html = slice.map(function (el) {
+        var clone = el.cloneNode(true);
+        if (isPassword(clone) && clone.hasAttribute('value') && clone.getAttribute('value')) {
+          clone.setAttribute('value', '[REDACTED]');
+        }
+        clone.querySelectorAll('input').forEach(function (inp) {
+          if (isPassword(inp) && inp.hasAttribute('value') && inp.getAttribute('value')) {
+            inp.setAttribute('value', '[REDACTED]');
+          }
+        });
+        return clone.outerHTML || '';
+      }).join('\\n').slice(0, cfg.maxChars);
       return JSON.stringify(base);
     }
     if (cfg.mode === 'rect') {
@@ -481,7 +492,9 @@ INCLUDE-LINKS controls whether interactive elements are included."
     var el = /^[0-9]+$/.test(sel)
       ? ((window.__lmb_els || [])[parseInt(sel, 10) - 1] || null)
       : document.querySelector(sel);
-    if (!el) return JSON.stringify({ok: false, error: 'No DOM element matched: ' + sel});
+    if (!el || !el.isConnected) {
+      return JSON.stringify({ok: false, error: 'No connected DOM element matched: ' + sel + ' (call browser_read again if using an element number)'});
+    }
     el.scrollIntoView({block: 'center', inline: 'nearest'});
     var r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) {
@@ -534,17 +547,24 @@ INCLUDE-LINKS controls whether interactive elements are included."
                         (cons 'value (or value ""))))))
     (format "(function (cfg) {
   function resolve(t) {
-    if (!t) return null;
+    if (!t) return {el: null, stale: false};
     if (/^[0-9]+$/.test(t)) {
       var arr = window.__lmb_els || [];
-      return arr[parseInt(t, 10) - 1] || null;
+      var hit = arr[parseInt(t, 10) - 1] || null;
+      if (!hit) return {el: null, stale: false};
+      if (!hit.isConnected) return {el: null, stale: true};
+      return {el: hit, stale: false};
     }
-    try { return document.querySelector(t); } catch (e) { return null; }
+    try { return {el: document.querySelector(t), stale: false}; } catch (e) { return {el: null, stale: false}; }
   }
   try {
     var a = cfg.action, t = cfg.target, v = cfg.value;
     var hasTarget = typeof t === 'string' && t.trim().length > 0;
-    var el = hasTarget ? resolve(t.trim()) : null;
+    var res = hasTarget ? resolve(t.trim()) : {el: null, stale: false};
+    if (res.stale) {
+      return JSON.stringify({ok: false, error: 'Stale element #' + t.trim() + ' (detached from DOM); call browser_read again'});
+    }
+    var el = res.el;
     if (hasTarget && !el) {
       return JSON.stringify({ok: false, error: 'Target not found: ' + t});
     }
@@ -634,16 +654,22 @@ INCLUDE-LINKS controls whether interactive elements are included."
            (funcall callback value nil)))))))
 
 (defun lispm-browser-tools--snapshot-file (&optional path)
-  "Return an expanded PNG file path for a browser screenshot."
+  "Return a resolved local PNG file path for a browser screenshot.
+Explicit PATH is resolved with `lispm-tools-file' so it matches `:targets'."
   (if (and (stringp path) (not (string-empty-p (string-trim path))))
-      (expand-file-name (string-trim path))
+      (lispm-tools-file (string-trim path))
     (make-temp-file "lispm-browser-shot-" nil ".png")))
 
 (defun lispm-browser-tools--capture-view (xwidget file rect meta done)
   "Capture XWIDGET to FILE (cropping to RECT when non-nil) and call DONE.
-META is a plist merged into the S-expression response."
+Stages PNG in a unique temp file so a timed-out native callback can never
+overwrite FILE later.  META is a plist merged into the S-exp response."
   (let ((address (lispm-browser-extensions--address xwidget)))
     (cond
+     ((file-remote-p file)
+      (funcall done (lispm-browser-tools--sexp
+                     (list :ok nil :error (format "Remote screenshot path is not supported: %s" file)))
+               t))
      ((file-directory-p file)
       (funcall done (lispm-browser-tools--sexp
                      (list :ok nil :error (format "Destination path is a directory: %s" file)))
@@ -657,7 +683,8 @@ META is a plist merged into the S-expression response."
                      '(:ok nil :error "Native WKWebView snapshot is supported only on macOS 15.4+"))
                t))
      (t
-      (let* ((status-file (make-temp-file "lispm-browser-shot-status-"))
+      (let* ((staged-file (make-temp-file "lispm-browser-shot-stage-" nil ".png"))
+             (status-file (make-temp-file "lispm-browser-shot-status-"))
              (settled nil)
              (poll-timer nil)
              (timeout-timer nil)
@@ -668,7 +695,9 @@ META is a plist merged into the S-expression response."
                   (when (timerp poll-timer) (cancel-timer poll-timer))
                   (when (timerp timeout-timer) (cancel-timer timeout-timer))
                   (ignore-errors (delete-file status-file))
+                  (when err (ignore-errors (delete-file staged-file)))
                   (funcall done result err)))))
+        (ignore-errors (delete-file staged-file))
         (ignore-errors (delete-file status-file))
         (setq timeout-timer
               (run-at-time
@@ -691,7 +720,7 @@ META is a plist merged into the S-expression response."
                       (w (float (or (plist-get rect :width) 0)))
                       (h (float (or (plist-get rect :height) 0)))
                       (started (lispm-browser-webext-module-snapshot
-                                address file status-file x y w h)))
+                                address staged-file status-file x y w h)))
                  (if (not started)
                      (funcall finish
                               (lispm-browser-tools--sexp
@@ -706,11 +735,22 @@ META is a plist merged into the S-expression response."
                                               (insert-file-contents status-file)
                                               (string-trim (buffer-string)))))
                                 (if (equal status "OK")
-                                    (funcall finish
-                                             (lispm-tool-result
-                                              (lispm-browser-tools--sexp
-                                               (append (list :ok t :file file) meta))
-                                              (list file)))
+                                    (condition-case move-err
+                                        (progn
+                                          (when (file-directory-p file)
+                                            (error "Destination path is a directory: %s" file))
+                                          (make-directory (file-name-directory file) t)
+                                          (rename-file staged-file file t)
+                                          (funcall finish
+                                                   (lispm-tool-result
+                                                    (lispm-browser-tools--sexp
+                                                     (append (list :ok t :file file) meta))
+                                                    (list file))))
+                                      (error
+                                       (funcall finish
+                                                (lispm-browser-tools--sexp
+                                                 (list :ok nil :error (error-message-string move-err)))
+                                                t)))
                                   (funcall finish
                                            (lispm-browser-tools--sexp
                                             (list :ok nil
@@ -738,6 +778,16 @@ META is a plist merged into the S-expression response."
     (lispm-browser-tools--sexp
      (list :ok t :url resolved :new-tab (and in-new t)))))
 
+(defun lispm-browser-tools--ensure-window ()
+  "Ensure a live browser window is visible, restoring it if needed.
+Signal `lispm-browser-tools-no-tab' if no browser window can be shown."
+  (or (lispm-browser-window)
+      (progn
+        (lispm-browser-show)
+        (lispm-browser-window))
+      (signal 'lispm-browser-tools-no-tab
+              '("Browser window is not visible and could not be restored"))))
+
 (lispm-deftool browser_tab ((action string "Tab or navigation action to perform."
                                     :enum ("select" "close" "next" "previous"
                                            "back" "forward" "reload" "stop" "home"))
@@ -753,23 +803,35 @@ META is a plist merged into the S-expression response."
    (pcase action
      ("select"
       (let ((buf (lispm-browser-tools-resolve-tab tab)))
+        (lispm-browser-tools--ensure-window)
         (lispm-browser-select-tab buf)
-        (list :ok t :action 'select
-              :tab (list :title (or (lispm-browser-title buf) "")
-                         :url (or (lispm-browser-uri buf) "")))))
+        (if (eq (lispm-browser-shown-buffer) buf)
+            (list :ok t :action 'select
+                  :tab (list :title (or (lispm-browser-title buf) "")
+                             :url (or (lispm-browser-uri buf) "")))
+          (error "Could not select tab %s" (lispm-browser-title buf)))))
      ("close"
       (let* ((buf (lispm-browser-tools-resolve-tab tab))
              (title (or (lispm-browser-title buf) ""))
              (url (or (lispm-browser-uri buf) "")))
         (lispm-browser-close-tab buf)
         (list :ok t :action 'close :closed (list :title title :url url))))
-     ("next" (lispm-browser-next-tab) (append '(:ok t :action next) (lispm-browser-tools-tabs-sexp)))
-     ("previous" (lispm-browser-previous-tab) (append '(:ok t :action previous) (lispm-browser-tools-tabs-sexp)))
-     ("back" (lispm-browser-back) '(:ok t :action back))
-     ("forward" (lispm-browser-forward) '(:ok t :action forward))
-     ("reload" (lispm-browser-reload) '(:ok t :action reload))
-     ("stop" (lispm-browser-stop) '(:ok t :action stop))
-     ("home" (lispm-browser-home) (list :ok t :action 'home :url lispm-browser-home-url))
+     ("next"
+      (lispm-browser-tools--ensure-window)
+      (lispm-browser-next-tab)
+      (append '(:ok t :action next) (lispm-browser-tools-tabs-sexp)))
+     ("previous"
+      (lispm-browser-tools--ensure-window)
+      (lispm-browser-previous-tab)
+      (append '(:ok t :action previous) (lispm-browser-tools-tabs-sexp)))
+     ("back" (lispm-browser-tools--ensure-window) (lispm-browser-back) '(:ok t :action back))
+     ("forward" (lispm-browser-tools--ensure-window) (lispm-browser-forward) '(:ok t :action forward))
+     ("reload" (lispm-browser-tools--ensure-window) (lispm-browser-reload) '(:ok t :action reload))
+     ("stop" (lispm-browser-tools--ensure-window) (lispm-browser-stop) '(:ok t :action stop))
+     ("home"
+      (lispm-browser-tools--ensure-window)
+      (lispm-browser-home)
+      (list :ok t :action 'home :url lispm-browser-home-url))
      (_ (error "Unknown browser_tab action: %s" action)))))
 
 (lispm-deftool browser_read ((tab string "Optional 1-based tab index or title/URL substring; defaults to the shown tab."
@@ -987,7 +1049,8 @@ META is a plist merged into the S-expression response."
                                        :optional t))
   "List installed Chrome extensions in LispM Browser, open the extensions page or Chrome Web Store, or press an extension's toolbar button (macOS 15.4+).  Returns an S-expression."
   :permission web
-  :class (lambda (action _id) (if (equal action "press") 'web 'read))
+  :class (lambda (action _id)
+           (if (equal (or action "list") "list") 'read 'web))
   :deferred t
   :keywords '("browser" "extensions" "chrome" "wallet" "webext" "sexp")
   (lispm-browser-tools--sexp
