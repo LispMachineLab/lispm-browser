@@ -3,35 +3,47 @@
 
 #+HTML: <p align="center"><a href="https://github.com/LispMachineLab/lispm-browser/actions/workflows/test.yml"><img src="https://github.com/LispMachineLab/lispm-browser/actions/workflows/test.yml/badge.svg" alt="test" /></a></p>
 
-A WebKit browser for Emacs built with xwidgets: tabs, history and bookmarks, Vimium-style
-keyboard hints, a proxy, and, on macOS, Chrome extensions, wallets such as Rabby among them.  It
-also keeps Emacs on macOS from the crashes that closing pages and running their scripts could
-cause.  In code, the package and prefix are ~lispm-browser~.
+A WebKit browser for Emacs built with xwidgets: tabs, history and bookmarks, local file viewing,
+Vimium-style keyboard hints, a proxy, and, on macOS, Chrome extensions, wallets such as Rabby
+among them.  It also keeps Emacs on macOS from the crashes that closing pages and running their
+scripts could cause.  In code, the package and prefix are ~lispm-browser~.
+
+#+HTML: <p align="center"><img src="docs/screenshot.png" alt="LispM Browser running in GNU Emacs with three open tabs, page favicons, close buttons, and the extensions toolbar button" /></p>
 
 * The LispM projects
 
+| [[https://github.com/LispMachineLab/lispm][lispm]]           | top-level umbrella and release manifest (=components.eld=)        |
 | [[https://github.com/LispMachineLab/lispm-agent][lispm-agent]]     | AI agents inside Emacs                                            |
-| [[https://github.com/LispMachineLab/lispm-desktop][lispm-desktop]]   | Emacs as a Mac OS 9 desktop, set up as a workspace for agents     |
+| [[https://github.com/LispMachineLab/lispm-desktop][lispm-desktop]]   | Emacs as a classic-style desktop, set up as a workspace for agents |
+| [[https://github.com/LispMachineLab/lispm-kernel][lispm-kernel]]    | Common Lisp (SBCL) runtime kernel, =lispm-exec=, HTTP, and WebSocket |
+| [[https://github.com/LispMachineLab/lispm-auth][lispm-auth]]      | encrypted key store for LispM                                     |
+| [[https://github.com/LispMachineLab/lispm-security][lispm-security]]  | static analysis, tool pinning, and OSV security checks for LispM  |
+| [[https://github.com/LispMachineLab/lispm-ui][lispm-ui]]        | pure UI & SDK layer (controls, forms, looks, =lispm-kit=, =lispm-prebuilt=) |
 | *lispm-browser* | a WebKit browser in Emacs, with keyboard hints and Chrome extensions (this repository) |
 | [[https://github.com/LispMachineLab/lispm-store][lispm-store]]     | the catalog LispM Desktop's App Store installs from               |
 
-The browser needs neither of the others.  LispM Desktop draws it as Netscape Communicator's window.
+The browser needs none of the others.  LispM Desktop draws it as Netscape Communicator's window.
 
 * Installation
 
-Emacs 30.1 or later built with xwidgets (on macOS the NS build; elsewhere GTK with WebKitGTK).
-Chrome extensions need macOS 15.4+ and Swift (Xcode or its command line tools), which builds
-their module the first time one is added.
+Emacs 30.1 or later built with xwidgets on a graphical display (on macOS the NS build; elsewhere
+GTK with WebKitGTK).  On a text terminal or an Emacs without xwidgets, ~lispm-browser-browse-url~
+falls back to the system browser.  Chrome extensions need macOS 15.4+ and Swift (Xcode or its
+command line tools), which builds their module the first time one is added.
 
 #+begin_src emacs-lisp
 (use-package lispm-browser
-  :vc (:url "https://github.com/LispMachineLab/lispm-browser" :rev :newest)
+  :vc (:url "https://github.com/LispMachineLab/lispm-browser" :lisp-dir "lisp" :rev :newest)
   :config (lispm-browser-setup))
 #+end_src
 
-=M-x lispm-browser= shows the browser, at ~lispm-browser-home-url~ when no tab is open, and
-=M-x lispm-browser-browse-url= opens an address.  Set ~browse-url-browser-function~ to
-~lispm-browser-browse-url~ to open links from everywhere in it.
+Without ~use-package~, install with
+~(package-vc-install '(lispm-browser :url "https://github.com/LispMachineLab/lispm-browser" :lisp-dir "lisp"))~.
+
+=M-x lispm-browser= shows the browser, at ~lispm-browser-home-url~ when no tab is open,
+=M-x lispm-browser-browse-url= opens an address, and =M-x lispm-browser-open-file= opens a local
+file (PDF, HTML, image).  Set ~browse-url-browser-function~ to ~lispm-browser-browse-url~ to open
+links from everywhere in it.
 
 * Features
 
@@ -39,9 +51,12 @@ their module the first time one is added.
   closes a tab too.  Closing the shown tab shows its neighbour, closing the last one quits.
 - *History and bookmarks*: pages visited go to ~lispm-browser-history-file~; bookmarks are
   Emacs's own (=bookmark.el=), so =bookmark-jump= opens them too.  =C-l= completes addresses
-  from both and searches for anything else (~lispm-browser-search-url~).
+  from both, turns local paths (=/...=, =~/...=) into =file://= URLs, treats =localhost= and
+  =127.0.0.1= as =http://=, and searches for anything else (~lispm-browser-search-url~).
 - *Keyboard hints*, as Vimium's: =f= labels the links, buttons and fields in sight, and typing a
-  label follows it.  In a field Emacs's keys edit, =RET= submits and =ESC= leaves.
+  label follows it.  =F= opens the link in a new tab, and =i= moves straight to the first input
+  field.  In a field Emacs's keys edit, =RET= submits, =TAB= moves to the next field, and =ESC=
+  leaves.
 - *Chrome extensions*, on macOS 15.4+, run by WebKit itself (WKWebExtension) through a Swift
   module: toolbar buttons with badges and popups, an Extensions menu, a management page at
   =lispm://extensions=, and Add to LispM on Chrome Web Store pages, which checks the signature
@@ -52,7 +67,11 @@ their module the first time one is added.
   script callbacks are kept from the garbage collector until WebKit is done with them
   (~lispm-browser-run-script~).
 - *A proxy* for the pages, which url.el's settings and =http_proxy= do not reach:
-  ~(lispm-browser-set-proxy "socks5://127.0.0.1:7890")~, with ~lispm-browser-proxy-exceptions~.
+  ~(lispm-browser-set-proxy "socks5://127.0.0.1:7890")~ (or =http://HOST:PORT=), with
+  ~lispm-browser-proxy-exceptions~ reached directly.  Supported on macOS 14+ through WebKit's
+  website data store.
+
+#+HTML: <p align="center"><img src="docs/hints.png" alt="Vimium-style keyboard hint labels overlaid on links in Hacker News inside LispM Browser" /></p>
 
 The extension module is mostly ported from [[https://github.com/driceroland/Search][Search]], a WebKit browser for macOS.
 
@@ -60,7 +79,7 @@ The extension module is mostly ported from [[https://github.com/driceroland/Sear
 
 Command keys, as a Mac's browsers have them, where Command is Meta:
 
-| =C-l=, =M-l=                                      | open an address, or search                              |
+| =C-l=, =M-l=                                      | open an address, local file path, or search             |
 | =M-[=, =M-]=, =C-c [=, =C-c ]=, =M-r=, =M-.=     | back, forward, reload, stop                             |
 | =M-<left>=, =M-<right>=                           | back, forward                                           |
 | =M-t=, =M-}=, =M-{=                               | a new tab, the next, the previous                       |
@@ -70,9 +89,39 @@ Command keys, as a Mac's browsers have them, where Command is Meta:
 
 On a text terminal =M-[= and =M-]= are left unbound so CSI escape sequences work undisturbed;
 =C-c [=, =C-c ]=, =M-<left>= and =M-<right>= go back and forward everywhere.
-~(lispm-browser-setup 'none)~ binds none of them; ~lispm-browser-keys~ lists them.  Each
-extension action is also a command: ~lispm-browser-extensions-install~, ~lispm-browser-extensions-load-unpacked~,
-~lispm-browser-extensions-pin~, ~lispm-browser-extensions-list~, ...
+~(lispm-browser-setup 'none)~ binds none of them; ~lispm-browser-keys~ lists them.
+
+* Commands
+
+| Command                                | What it does                                           |
+|----------------------------------------+--------------------------------------------------------|
+| ~lispm-browser~                        | show the browser, or open ~lispm-browser-home-url~     |
+| ~lispm-browser-browse-url~             | open a URL (works as ~browse-url-browser-function~)    |
+| ~lispm-browser-open-file~              | open a local file (PDF, HTML, image) in the browser    |
+| ~lispm-browser-open-url-at-point~      | open the URL at point                                  |
+| ~lispm-browser-web-search~             | search the web with ~lispm-browser-search-url~         |
+| ~lispm-browser-open-external~          | open the shown page in the system browser              |
+| ~lispm-browser-set-proxy~              | set or clear the HTTP/SOCKS5 proxy for WebKit pages    |
+| ~lispm-browser-extensions~             | open the =lispm://extensions= management page          |
+| ~lispm-browser-extensions-store~       | open the Chrome Web Store                              |
+| ~lispm-browser-extensions-install~     | install an extension by Chrome Web Store URL or ID     |
+| ~lispm-browser-extensions-load-unpacked~ | load an unpacked extension directory                 |
+| ~lispm-browser-extensions-pin~         | pin or unpin an extension's toolbar button             |
+| ~lispm-browser-extensions-list~        | list installed extensions                              |
+
+* Configuration
+
+| Option                               | Default                               | What it sets                                      |
+|--------------------------------------+---------------------------------------+---------------------------------------------------|
+| ~lispm-browser-home-url~             | ~"https://duckduckgo.com"~            | page opened by a new tab and Home                 |
+| ~lispm-browser-search-url~           | ~"https://duckduckgo.com/?q=%s"~      | search URL template (~%s~ is the query)           |
+| ~lispm-browser-history-file~         | ~lispm-browser-history.eld~           | file storing visited pages                        |
+| ~lispm-browser-history-size~         | ~1000~                                | maximum number of history entries kept            |
+| ~lispm-browser-hint-characters~      | ~"sadfjklewcmpgh"~                    | letters used for keyboard hint labels             |
+| ~lispm-browser-proxy~                | ~nil~                                 | HTTP or SOCKS5 proxy URL (~http://~, ~socks5://~) |
+| ~lispm-browser-proxy-exceptions~     | ~'("localhost" "127.0.0.1" "::1")~    | hosts reached directly without the proxy          |
+| ~lispm-browser-extensions-enabled~   | ~t~                                   | enable Chrome extensions on macOS 15.4+           |
+| ~lispm-browser-extensions-directory~ | ~lispm-browser-extensions/~           | directory storing installed extensions            |
 
 * A look of its own
 
