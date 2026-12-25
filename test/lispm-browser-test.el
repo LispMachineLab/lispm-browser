@@ -1017,7 +1017,35 @@ when it cannot run."
             (lispm-browser-tools--run-in-tab nil "42"
                                              (lambda (res err) (setq got (list res err))))
             (should (equal got '("{\"ok\":true,\"value\":42}" nil))))
-        (kill-buffer buf)))))
+        (kill-buffer buf))))
+
+  (ert-deftest lispm-browser-test-tools-permissions-and-screenshot-guards ()
+    "Destructive tab actions and explicit screenshot paths enforce write/web classes;
+directory destinations and unsupported platforms settle immediately."
+    (let ((tab-tool (lispm-get-tool "browser_tab"))
+          (shot-tool (lispm-get-tool "browser_screenshot")))
+      (should (eq (lispm-tool-call-permission tab-tool '((action . "select"))) 'read))
+      (should (eq (lispm-tool-call-permission tab-tool '((action . "close"))) 'web))
+      (should (eq (lispm-tool-call-permission tab-tool '((action . "reload"))) 'web))
+      (should (eq (lispm-tool-call-permission shot-tool '()) 'read))
+      (should (eq (lispm-tool-call-permission shot-tool '((path . "/tmp/out.png"))) 'write))
+      (should (lispm-tool-targets shot-tool)))
+    (let ((dir (make-temp-file "lispm-browser-dir-" t))
+          (res1 nil)
+          (res2 nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'lispm-browser-extensions--address) (lambda (_) 123))
+                    ((symbol-function 'lispm-browser-extensions-supported-p) (lambda () nil)))
+            (lispm-browser-tools--capture-view 'xw dir nil '(:scope viewport)
+                                               (lambda (r e) (setq res1 (list (read r) e))))
+            (should (eq (plist-get (car res1) :ok) nil))
+            (should (eq (cadr res1) t))
+            (should (file-directory-p dir))
+            (lispm-browser-tools--capture-view 'xw (expand-file-name "x.png" dir) nil '(:scope viewport)
+                                               (lambda (r e) (setq res2 (list (read r) e))))
+            (should (eq (plist-get (car res2) :ok) nil))
+            (should (eq (cadr res2) t)))
+        (delete-directory dir t)))))
 
 (provide 'lispm-browser-test)
 ;;; lispm-browser-test.el ends here

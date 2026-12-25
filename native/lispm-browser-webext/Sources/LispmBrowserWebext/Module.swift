@@ -229,14 +229,17 @@ final class WebextModule: Module {
             Capture a PNG screenshot of the WebKit view at ADDRESS to FILE.
             When WIDTH and HEIGHT are positive, capture only the rectangle
             (X, Y, WIDTH, HEIGHT) in view coordinates; otherwise capture the
-            full visible viewport.  Writes FILE atomically when ready, or
-            FILE.error on failure.  Return t if capture started, else nil.
+            full visible viewport.  Replaces FILE atomically on success and
+            writes "OK" or "ERROR: ..." to STATUS-FILE.  Return t if capture
+            started, else nil.
 
-            (fn ADDRESS FILE X Y WIDTH HEIGHT)
+            (fn ADDRESS FILE STATUS-FILE X Y WIDTH HEIGHT)
             """
-        ) { (address: Int, file: String, x: Double, y: Double, width: Double, height: Double) -> Bool in
+        ) { (address: Int, file: String, statusFile: String,
+             x: Double, y: Double, width: Double, height: Double) -> Bool in
             MainActor.assumeIsolated {
-                Snapshot.capture(address: address, file: file, x: x, y: y, width: width, height: height)
+                Snapshot.capture(address: address, file: file, statusFile: statusFile,
+                                 x: x, y: y, width: width, height: height)
             }
         }
         try env.funcall("provide", with: Symbol(name: "lispm-browser-webext-module"))

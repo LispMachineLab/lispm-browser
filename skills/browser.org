@@ -19,8 +19,9 @@ live browser.
 
 * Reading, DOM inspection and screenshots
 
-- ~browser_read~ [TAB] [START] [MAX_CHARS] [INCLUDE_LINKS]: read the live rendered page in a tab
-  as an S-expression ~(:ok t :title ... :url ... :text (:start :end :total :content) :elements (...))~.
+- ~browser_read~ [TAB] [START] [MAX_CHARS] [TEXT_ONLY]: read the live rendered page in a tab
+  as an S-expression ~(:ok t :title ... :url ... :text (:start :end :total :content) :elements (...))~
+  (pass ~text_only: true~ to omit interactive elements).
 - ~browser_dom~ [SELECTOR] [MODE] [DEPTH] [LIMIT] [MAX_CHARS] [TAB]: inspect specific DOM
   element(s) matched by CSS selector (default ~"body"~) or element number from ~browser_read~:
   - ~sexp~ (default): bounded ~dom.el~-style S-expression tree ~(tag ((attr . "val") ...) children...)~.
