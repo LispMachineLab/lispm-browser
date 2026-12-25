@@ -53,7 +53,7 @@
 (declare-function xwidget-at "xwidget" (pos))
 (declare-function lispm-browser-extensions--address "lispm-browser-extensions" (xwidget))
 (declare-function lispm-browser-webext-module-snapshot "lispm-browser-webext-module"
-                  (address file x y width height))
+                  (address file status-file x y width height))
 
 ;;;; Conditions and configuration
 
@@ -317,12 +317,13 @@ INCLUDE-LINKS controls whether interactive elements are included."
     var st = getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none' || +st.opacity === 0) return;
     var tag = el.tagName;
+    var isPw = tag === 'INPUT' && (el.getAttribute('type') || '').toLowerCase() === 'password';
     var kind = (tag === 'TEXTAREA' || el.isContentEditable) ? 'field'
       : (tag === 'INPUT' && FIELD.test((el.getAttribute('type') || '').toLowerCase())) ? 'field'
       : (tag === 'SELECT') ? 'select'
       : (tag === 'A' && el.href) ? 'link' : 'button';
     var label = (el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
-      el.innerText || el.value || el.title || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+      el.innerText || (isPw ? '' : el.value) || el.title || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
     els.push(el);
     items.push({
       id: els.length,
@@ -330,7 +331,8 @@ INCLUDE-LINKS controls whether interactive elements are included."
       tag: tag.toLowerCase(),
       label: label,
       href: kind === 'link' ? (el.href || '') : '',
-      value: (kind === 'field' || kind === 'select') ? String(el.value || '').slice(0, 80) : '',
+      value: isPw ? (el.value ? '[REDACTED]' : '')
+        : ((kind === 'field' || kind === 'select') ? String(el.value || '').slice(0, 80) : ''),
       rect: {x: Math.round(r.left), y: Math.round(r.top),
              width: Math.round(r.width), height: Math.round(r.height)}
     });
@@ -376,13 +378,22 @@ INCLUDE-LINKS controls whether interactive elements are included."
     return r.width >= 1 && r.height >= 1 && st.display !== 'none' &&
       st.visibility !== 'hidden' && +st.opacity > 0;
   }
+  function isPassword(el) {
+    return el && el.tagName === 'INPUT' &&
+      (el.getAttribute('type') || '').toLowerCase() === 'password';
+  }
   function attrsOf(el, compact) {
     var keep = {id:1, class:1, href:1, src:1, name:1, type:1, role:1, title:1,
                 placeholder:1, value:1, 'aria-label':1, 'data-testid':1};
+    var pw = isPassword(el);
     var out = {};
     for (var i = 0; i < el.attributes.length; i++) {
       var a = el.attributes[i];
-      if (!compact || keep[a.name]) out[a.name] = String(a.value).slice(0, 200);
+      if (!compact || keep[a.name]) {
+        out[a.name] = (pw && a.name.toLowerCase() === 'value')
+          ? (a.value ? '[REDACTED]' : '')
+          : String(a.value).slice(0, 200);
+      }
     }
     return out;
   }
@@ -435,7 +446,10 @@ INCLUDE-LINKS controls whether interactive elements are included."
     }
     base.items = slice.map(function (el, i) {
       var props = {};
-      if ('value' in el && el.value !== undefined) props.value = String(el.value).slice(0, 200);
+      var pw = isPassword(el);
+      if ('value' in el && el.value !== undefined) {
+        props.value = pw ? (el.value ? '[REDACTED]' : '') : String(el.value).slice(0, 200);
+      }
       if ('checked' in el) props.checked = !!el.checked;
       if ('disabled' in el) props.disabled = !!el.disabled;
       if (el.href) props.href = String(el.href);
@@ -486,20 +500,31 @@ INCLUDE-LINKS controls whether interactive elements are included."
 })(%s)" payload)))
 
 (defun lispm-browser-tools--eval-wrapper (script)
-  "Wrap JavaScript SCRIPT so it always returns a JSON envelope string."
-  (format "(function () {
+  "Wrap JavaScript SCRIPT so it compiles before running and executes once."
+  (let ((encoded (json-serialize script)))
+    (format "(function (code) {
+  var fn;
   try {
-    var __v = (function () { return (%s); })();
-    return JSON.stringify({ok: true, value: __v === undefined ? null : __v});
-  } catch (__e1) {
+    fn = new Function('return (' + code + '\\n);');
+  } catch (e1) {
     try {
-      var __v2 = (function () { %s })();
-      return JSON.stringify({ok: true, value: __v2 === undefined ? null : __v2});
-    } catch (__e2) {
-      return JSON.stringify({ok: false, error: String(__e2 && __e2.message ? __e2.message : __e2)});
+      fn = new Function(code);
+    } catch (e2) {
+      return JSON.stringify({ok: false, error: String(e2 && e2.message ? e2.message : e2)});
     }
   }
-})()" script script))
+  try {
+    var val = fn();
+    if (val === undefined) return JSON.stringify({ok: true, value: null});
+    try {
+      return JSON.stringify({ok: true, value: val});
+    } catch (serErr) {
+      return JSON.stringify({ok: false, error: 'Result is not JSON-serializable: ' + String(serErr && serErr.message ? serErr.message : serErr)});
+    }
+  } catch (runErr) {
+    return JSON.stringify({ok: false, error: String(runErr && runErr.message ? runErr.message : runErr)});
+  }
+})(%s)" encoded)))
 
 (defun lispm-browser-tools--act-script (action target value)
   "Build JavaScript performing ACTION on TARGET with VALUE."
@@ -518,8 +543,12 @@ INCLUDE-LINKS controls whether interactive elements are included."
   }
   try {
     var a = cfg.action, t = cfg.target, v = cfg.value;
+    var hasTarget = typeof t === 'string' && t.trim().length > 0;
+    var el = hasTarget ? resolve(t.trim()) : null;
+    if (hasTarget && !el) {
+      return JSON.stringify({ok: false, error: 'Target not found: ' + t});
+    }
     if (a === 'scroll') {
-      var el = t ? resolve(t) : null;
       var scroller = el || document.scrollingElement || document.documentElement;
       if (v === 'top') scroller.scrollTop = 0;
       else if (v === 'bottom') scroller.scrollTop = scroller.scrollHeight;
@@ -528,9 +557,8 @@ INCLUDE-LINKS controls whether interactive elements are included."
       else scroller.scrollBy(0, parseInt(v, 10) || 400);
       return JSON.stringify({ok: true, note: 'Scrolled ' + (v || 'down'), url: location.href, title: document.title});
     }
-    var el = resolve(t);
     if (!el && a !== 'press') {
-      return JSON.stringify({ok: false, error: 'Target not found: ' + t});
+      return JSON.stringify({ok: false, error: 'Target is required for action: ' + a});
     }
     if (el) el.scrollIntoView({block: 'nearest', inline: 'nearest'});
     if (a === 'click') {
@@ -560,9 +588,9 @@ INCLUDE-LINKS controls whether interactive elements are included."
     if (a === 'press') {
       var active = el || document.activeElement || document.body;
       var key = v || 'Enter';
-      active.dispatchEvent(new KeyboardEvent('keydown', {key: key, bubbles: true, cancelable: true}));
+      var notCanceled = active.dispatchEvent(new KeyboardEvent('keydown', {key: key, bubbles: true, cancelable: true}));
       active.dispatchEvent(new KeyboardEvent('keyup', {key: key, bubbles: true}));
-      if (key === 'Enter' && active.form) {
+      if (key === 'Enter' && notCanceled && active.tagName === 'INPUT' && active.form) {
         if (active.form.requestSubmit) active.form.requestSubmit();
         else active.form.submit();
       }
@@ -615,56 +643,79 @@ INCLUDE-LINKS controls whether interactive elements are included."
   "Capture XWIDGET to FILE (cropping to RECT when non-nil) and call DONE.
 META is a plist merged into the S-expression response."
   (let ((address (lispm-browser-extensions--address xwidget)))
-    (if (not address)
-        (funcall done (lispm-browser-tools--sexp
-                       '(:ok nil :error "Could not read WebKit view address"))
-                 t)
-      (lispm-browser-extensions-with-module
-       (lambda ()
-         (if (not (fboundp 'lispm-browser-webext-module-snapshot))
-             (funcall done (lispm-browser-tools--sexp
-                            '(:ok nil :error "Native snapshot requires macOS with rebuilt lispm-browser-webext module"))
-                      t)
-           (let* ((x (float (or (plist-get rect :x) 0)))
-                  (y (float (or (plist-get rect :y) 0)))
-                  (w (float (or (plist-get rect :width) 0)))
-                  (h (float (or (plist-get rect :height) 0)))
-                  (err-file (concat file ".error"))
-                  (started (lispm-browser-webext-module-snapshot address file x y w h)))
-             (if (not started)
-                 (funcall done (lispm-browser-tools--sexp
-                                '(:ok nil :error "Live WKWebView not found for tab"))
+    (cond
+     ((file-directory-p file)
+      (funcall done (lispm-browser-tools--sexp
+                     (list :ok nil :error (format "Destination path is a directory: %s" file)))
+               t))
+     ((not address)
+      (funcall done (lispm-browser-tools--sexp
+                     '(:ok nil :error "Could not read WebKit view address"))
+               t))
+     ((not (lispm-browser-extensions-supported-p))
+      (funcall done (lispm-browser-tools--sexp
+                     '(:ok nil :error "Native WKWebView snapshot is supported only on macOS 15.4+"))
+               t))
+     (t
+      (let* ((status-file (make-temp-file "lispm-browser-shot-status-"))
+             (settled nil)
+             (poll-timer nil)
+             (timeout-timer nil)
+             (finish
+              (lambda (result &optional err)
+                (unless settled
+                  (setq settled t)
+                  (when (timerp poll-timer) (cancel-timer poll-timer))
+                  (when (timerp timeout-timer) (cancel-timer timeout-timer))
+                  (ignore-errors (delete-file status-file))
+                  (funcall done result err)))))
+        (ignore-errors (delete-file status-file))
+        (setq timeout-timer
+              (run-at-time
+               lispm-browser-tools-script-timeout nil
+               (lambda ()
+                 (funcall finish
+                          (lispm-browser-tools--sexp
+                           '(:ok nil :error "Timed out waiting for WKWebView snapshot"))
+                          t))))
+        (lispm-browser-extensions-with-module
+         (lambda ()
+           (unless settled
+             (if (not (fboundp 'lispm-browser-webext-module-snapshot))
+                 (funcall finish
+                          (lispm-browser-tools--sexp
+                           '(:ok nil :error "Native snapshot requires rebuilt lispm-browser-webext module"))
                           t)
-               (let ((deadline (+ (float-time) lispm-browser-tools-script-timeout))
-                     (timer nil))
-                 (setq timer
-                       (run-at-time
-                        0.05 0.05
-                        (lambda ()
-                          (cond
-                           ((file-exists-p file)
-                            (cancel-timer timer)
-                            (funcall done
-                                     (lispm-tool-result
-                                      (lispm-browser-tools--sexp
-                                       (append (list :ok t :file file) meta))
-                                      (list file))))
-                           ((file-exists-p err-file)
-                            (cancel-timer timer)
-                            (let ((msg (with-temp-buffer
-                                         (insert-file-contents err-file)
-                                         (string-trim (buffer-string)))))
-                              (ignore-errors (delete-file err-file))
-                              (funcall done
-                                       (lispm-browser-tools--sexp
-                                        (list :ok nil :error msg))
-                                       t)))
-                           ((>= (float-time) deadline)
-                            (cancel-timer timer)
-                            (funcall done
-                                     (lispm-browser-tools--sexp
-                                      (list :ok nil :error "Timed out waiting for WKWebView snapshot"))
-                                     t)))))))))))))))
+               (let* ((x (float (or (plist-get rect :x) 0)))
+                      (y (float (or (plist-get rect :y) 0)))
+                      (w (float (or (plist-get rect :width) 0)))
+                      (h (float (or (plist-get rect :height) 0)))
+                      (started (lispm-browser-webext-module-snapshot
+                                address file status-file x y w h)))
+                 (if (not started)
+                     (funcall finish
+                              (lispm-browser-tools--sexp
+                               '(:ok nil :error "Live WKWebView not found for tab"))
+                              t)
+                   (setq poll-timer
+                         (run-at-time
+                          0.05 0.05
+                          (lambda ()
+                            (when (and (not settled) (file-exists-p status-file))
+                              (let ((status (with-temp-buffer
+                                              (insert-file-contents status-file)
+                                              (string-trim (buffer-string)))))
+                                (if (equal status "OK")
+                                    (funcall finish
+                                             (lispm-tool-result
+                                              (lispm-browser-tools--sexp
+                                               (append (list :ok t :file file) meta))
+                                              (list file)))
+                                  (funcall finish
+                                           (lispm-browser-tools--sexp
+                                            (list :ok nil
+                                                  :error (string-remove-prefix "ERROR: " status)))
+                                           t))))))))))))))))))
 
 ;;;; Tools
 
@@ -693,7 +744,9 @@ META is a plist merged into the S-expression response."
                             (tab string "Optional 1-based tab index or title/URL substring (for select or close)."
                                  :optional t))
   "Switch, close or navigate tabs in LispM Browser.  Returns an S-expression."
-  :permission read
+  :permission web
+  :class (lambda (action _tab)
+           (if (member action '("select" "next" "previous")) 'read 'web))
   :deferred t
   :keywords '("browser" "tab" "select" "close" "back" "forward" "reload" "navigate")
   (lispm-browser-tools--sexp
@@ -725,14 +778,14 @@ META is a plist merged into the S-expression response."
                                     :optional t)
                              (max_chars integer "Maximum characters of page text to return (default 16000)."
                                         :optional t)
-                             (include_links boolean "Include numbered interactive elements (default true)."
-                                            :optional t))
+                             (text_only boolean "When true, omit interactive elements and return only page text."
+                                        :optional t))
   "Read the live rendered page in a LispM Browser tab as an S-expression: (:ok :title :url :text :elements)."
   :permission read
   :deferred t
   :async t
   :keywords '("browser" "read" "dom" "page" "text" "links" "inspect" "webkit" "sexp")
-  (let ((want-links (not (eq include_links :false))))
+  (let ((want-links (not text_only)))
     (lispm-browser-tools--run-in-tab
      tab lispm-browser-tools--snapshot-js
      (lambda (result err)
@@ -783,7 +836,14 @@ META is a plist merged into the S-expression response."
                                    (tab string "Optional 1-based tab index or title/URL substring; defaults to the shown tab."
                                         :optional t))
   "Capture a PNG screenshot of a LispM Browser tab's full viewport or a specific DOM element (macOS WKWebView).  Returns S-expression metadata and attaches the image so you see it."
-  :permission read
+  :permission write
+  :class (lambda (_selector path _tab)
+           (if (and (stringp path) (not (string-empty-p (string-trim path))))
+               'write
+             'read))
+  :targets (lambda (_selector path _tab)
+             (when (and (stringp path) (not (string-empty-p (string-trim path))))
+               (list (lispm-tools-file (string-trim path)))))
   :deferred t
   :async t
   :keywords '("browser" "screenshot" "snapshot" "image" "dom" "element" "visual" "webkit")
