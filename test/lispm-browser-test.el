@@ -903,5 +903,92 @@ when it cannot run."
         (should-not loaded)
         (should (= called 3))))))
 
+(ert-deftest lispm-browser-test-skill-sources ()
+  "LispM Browser ships a built-in `browser.org' skill and exposes its directory."
+  (let ((sources (lispm-browser-skill-sources)))
+    (should (= (length sources) 1))
+    (let ((dir (plist-get (car sources) :directory)))
+      (should (equal (plist-get (car sources) :origin) "LispM Browser"))
+      (should (file-directory-p dir))
+      (should (file-readable-p (expand-file-name "browser.org" dir))))))
+
+(when (require 'lispm-tools nil t)
+  (require 'lispm-browser-tools)
+  (ert-deftest lispm-browser-test-tools-registered ()
+    "All browser_* tools register as deferred tools in LispM's tool registry."
+    (dolist (name '("browser_tabs" "browser_open" "browser_tab" "browser_read"
+                    "browser_act" "browser_eval" "browser_places"
+                    "browser_bookmark" "browser_extensions"))
+      (let ((tool (lispm-get-tool name)))
+        (should tool)
+        (should (lispm-tool-deferred tool)))))
+
+  (ert-deftest lispm-browser-test-tools-resolve-and-describe-tabs ()
+    "Tabs resolve by nil, 1-based index, numeric string, or title/URL substring."
+    (let ((b1 (generate-new-buffer "*xwidget-webkit: Emacs*"))
+          (b2 (generate-new-buffer "*xwidget-webkit: Hacker News*")))
+      (unwind-protect
+          (cl-letf (((symbol-function 'lispm-browser-tabs) (lambda () (list b1 b2)))
+                    ((symbol-function 'lispm-browser-shown-buffer) (lambda () b2))
+                    ((symbol-function 'lispm-browser-uri)
+                     (lambda (&optional buf)
+                       (if (eq buf b1) "https://gnu.org/emacs" "https://news.ycombinator.com/")))
+                    ((symbol-function 'lispm-browser-navigation-state)
+                     (lambda () '(:back t :forward nil :loading nil))))
+            (should (eq (lispm-browser-tools-resolve-tab nil) b2))
+            (should (eq (lispm-browser-tools-resolve-tab 1) b1))
+            (should (eq (lispm-browser-tools-resolve-tab "2") b2))
+            (should (eq (lispm-browser-tools-resolve-tab "ycombinator") b2))
+            (should (eq (lispm-browser-tools-resolve-tab "emacs") b1))
+            (should-error (lispm-browser-tools-resolve-tab 3) :type 'lispm-browser-tools-no-tab)
+            (should-error (lispm-browser-tools-resolve-tab "nope") :type 'lispm-browser-tools-no-tab)
+            (let ((desc (lispm-browser-tools-describe-tabs)))
+              (should (string-search "[1]  Emacs" desc))
+              (should (string-search "[2]* Hacker News" desc))
+              (should (string-search "back=yes forward=no loading=no" desc))))
+        (kill-buffer b1)
+        (kill-buffer b2))))
+
+  (ert-deftest lispm-browser-test-tools-format-snapshot-and-places ()
+    "Snapshot formatting paginates text and lists numbered interactive elements."
+    (let* ((raw (json-serialize
+                 '((ok . t)
+                   (title . "Demo")
+                   (url . "https://example.org/")
+                   (text . "Hello world from LispM Browser.")
+                   (elements . [((id . 1) (kind . "link") (label . "Docs")
+                                 (href . "https://example.org/docs") (value . ""))
+                                ((id . 2) (kind . "field") (label . "Search")
+                                 (href . "") (value . "lisp"))]))))
+           (out (lispm-browser-tools-format-snapshot raw 0 1000 t)))
+      (should (string-search "Title: Demo" out))
+      (should (string-search "URL: https://example.org/" out))
+      (should (string-search "[1] link \"Docs\" -> https://example.org/docs" out))
+      (should (string-search "[2] field \"Search\" (value=\"lisp\")" out)))
+    (cl-letf (((symbol-function 'lispm-browser-bookmarks)
+               (lambda () '(("GNU Emacs" . "https://gnu.org/software/emacs/")
+                            ("LispM" . "https://lispm.ai/"))))
+              ((symbol-function 'lispm-browser-history)
+               (lambda () '(("https://news.ycombinator.com/" "Hacker News" 1.0 3)))))
+      (let ((out (lispm-browser-tools-format-places "both" "emacs" 10)))
+        (should (string-search "GNU Emacs" out))
+        (should-not (string-search "LispM" out))
+        (should (string-search "History (0/0)" out)))))
+
+  (ert-deftest lispm-browser-test-tools-run-in-tab-callback ()
+    "Async WebKit script runner invokes callback cleanly on response."
+    (let ((buf (generate-new-buffer "*xwidget-webkit: Test*"))
+          (got nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'lispm-browser-tabs) (lambda () (list buf)))
+                    ((symbol-function 'lispm-browser-shown-buffer) (lambda () buf))
+                    ((symbol-function 'xwidget-at) (lambda (_) 'fake-xwidget))
+                    ((symbol-function 'lispm-browser-run-script)
+                     (lambda (_xw _script cb) (funcall cb "{\"ok\":true,\"value\":42}"))))
+            (lispm-browser-tools--run-in-tab nil "42"
+                                             (lambda (res err) (setq got (list res err))))
+            (should (equal got '("{\"ok\":true,\"value\":42}" nil))))
+        (kill-buffer buf)))))
+
 (provide 'lispm-browser-test)
 ;;; lispm-browser-test.el ends here

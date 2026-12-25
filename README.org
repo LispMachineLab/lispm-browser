@@ -123,6 +123,25 @@ On a text terminal =M-[= and =M-]= are left unbound so CSI escape sequences work
 | ~lispm-browser-extensions-enabled~   | ~t~                                   | enable Chrome extensions on macOS 15.4+           |
 | ~lispm-browser-extensions-directory~ | ~lispm-browser-extensions/~           | directory storing installed extensions            |
 
+* Agent tools and skill
+
+When [[https://github.com/LispMachineLab/lispm-agent][LispM Agent]] is loaded, ~lispm-browser~ automatically registers deferred tools
+(=lisp/lispm-browser-tools.el=, discoverable via =search_tools= with terms like ~browser~, ~tab~,
+~dom~, ~bookmarks~, ~history~ or ~extensions~) and its built-in skill (=skills/browser.org=, via
+~lispm-skill-sources~):
+
+| Tool                 | What it does                                                               |
+|----------------------+----------------------------------------------------------------------------|
+| ~browser_tabs~       | list open tabs (index, active marker, title, URL, navigation state)        |
+| ~browser_open~       | open a URL, search query or local file path in the browser                 |
+| ~browser_tab~        | select, close, cycle (~next~/~previous~) or navigate (~back~/~forward~/~reload~/~stop~/~home~) |
+| ~browser_read~       | read live rendered text (paginated) and numbered interactive DOM elements  |
+| ~browser_act~        | ~click~, ~fill~, ~type~, ~select~, ~scroll~ or ~press~ keys in a live tab |
+| ~browser_eval~       | evaluate JavaScript in a live tab and return JSON                          |
+| ~browser_places~     | search or list browsing history and Emacs browser bookmarks                |
+| ~browser_bookmark~   | save a tab as an Emacs bookmark                                            |
+| ~browser_extensions~ | list Chrome extensions, open ~lispm://extensions~/store, or press a button |
+
 * A look of its own
 
 By default the browser draws only a tab line.  A program can draw it otherwise, as LispM Desktop
