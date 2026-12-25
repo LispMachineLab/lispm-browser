@@ -876,5 +876,21 @@ once Emacs has started, so an init file can still turn them off with
       (lispm-browser-extensions-setup)
     (add-hook 'window-setup-hook #'lispm-browser-extensions-setup -10)))
 
+(defconst lispm-browser-skill-directory
+  (expand-file-name "../skills" (file-name-directory (or load-file-name buffer-file-name)))
+  "Directory holding LispM Browser's built-in skills for LispM Agent.")
+
+(defun lispm-browser-skill-sources ()
+  "Return LispM Browser's skill directory for `lispm-skill-sources'."
+  (when (file-directory-p lispm-browser-skill-directory)
+    (list (list :directory lispm-browser-skill-directory :origin "LispM Browser"))))
+
 (provide 'lispm-browser)
+
+;; LispM's agents get browser tools and skills once LispM Agent is loaded.
+(with-eval-after-load 'lispm-tools
+  (require 'lispm-browser-tools))
+
+(with-eval-after-load 'lispm-skills-core
+  (add-hook 'lispm-skill-sources #'lispm-browser-skill-sources))
 ;;; lispm-browser.el ends here

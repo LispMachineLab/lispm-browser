@@ -174,11 +174,11 @@ the event TYPE: xwidget has no hook of its own for a finished load."
             name (format "%s <%d>" title count)))
     name))
 
-(defun lispm-browser-add-bookmark ()
-  "Bookmark the shown page under its title, as Netscape's Add Bookmark did.
+(defun lispm-browser-add-bookmark (&optional buffer)
+  "Bookmark BUFFER, by default the shown page, under its title.
 A page already bookmarked is not bookmarked twice."
   (interactive)
-  (let* ((buffer (lispm-browser-shown-buffer))
+  (let* ((buffer (or buffer (lispm-browser-shown-buffer)))
          (url (and buffer (lispm-browser-uri buffer))))
     (unless url
       (user-error "No page is shown"))
