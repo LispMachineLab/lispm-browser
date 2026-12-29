@@ -67,7 +67,7 @@
                (interactive (and (nth 4 form) t))
                (type-arg (nth 5 form))
                (is-macro (equal type-arg '(quote macro))))
-          (push (list sym lib interactive is-macro) entries))))
+          (push (list sym lib interactive is-macro (nth 3 form)) entries))))
     (sort entries (lambda (a b) (string< (symbol-name (car a)) (symbol-name (car b)))))))
 
 (ert-deftest lispm-browser-layout-lint-directory-and-package-vc ()
@@ -96,7 +96,11 @@
          (declared (lispm-browser-layout-lint--scan-entry-autoloads
                     (expand-file-name "lisp/lispm-browser.el" repo))))
     (should expected)
-    (should (equal declared expected))))
+    (should (equal (mapcar (lambda (entry) (cl-subseq entry 0 4)) declared)
+                   expected))
+    (dolist (entry declared)
+      (let ((doc (nth 4 entry)))
+        (should (and (stringp doc) (not (string-empty-p (string-trim doc)))))))))
 
 (ert-deftest lispm-browser-layout-lint-quickstart-and-isolated-load ()
   "Bare `-L lisp' and `package-quickstart' activation resolve all `src/*' layers and paths."
