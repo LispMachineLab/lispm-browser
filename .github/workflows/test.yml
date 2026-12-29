@@ -26,6 +26,8 @@ jobs:
           version: ${{ matrix.emacs }}
       - name: Byte-compile, warnings as errors
         run: make compile
+      - name: Layout lint
+        run: make lint
       - name: Test
         run: make test
 
