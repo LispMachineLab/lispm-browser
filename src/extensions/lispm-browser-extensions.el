@@ -119,11 +119,24 @@ The module hands icons twice as large, sharp on a Retina screen."
   :type 'natnum
   :group 'lispm-browser-extensions)
 
+(defun lispm-browser-extensions--resolve-root (file)
+  "Return the `lispm-browser' repository root directory above FILE."
+  (let* ((start (and file (file-name-directory file)))
+         (dir start)
+         (found nil))
+    (dotimes (_ 4)
+      (when (and (not found) dir)
+        (if (or (file-directory-p (expand-file-name "native/lispm-browser-webext" dir))
+                (file-exists-p (expand-file-name "lisp/lispm-browser.el" dir)))
+            (setq found dir)
+          (let ((parent (file-name-directory (directory-file-name dir))))
+            (setq dir (unless (equal parent dir) parent))))))
+    (or found start)))
+
 (defconst lispm-browser-extensions-source-directory
-  (expand-file-name "native/lispm-browser-webext"
-                    (file-name-directory
-                     (directory-file-name
-                      (file-name-directory (or load-file-name buffer-file-name)))))
+  (expand-file-name
+   "native/lispm-browser-webext"
+   (lispm-browser-extensions--resolve-root (or load-file-name buffer-file-name)))
   "Directory of the module's Swift package.")
 
 (defvar lispm-browser-extensions-changed-hook nil

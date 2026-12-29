@@ -5,15 +5,19 @@ LISPM_AGENT ?= ../lispm-agent/lisp
 LISPM_KERNEL ?= ../lispm-kernel/lisp
 LISPM_AUTH ?= ../lispm-auth
 LISPM_UI ?= ../lispm-ui
-LOAD_PATH = -L lisp $(foreach dir,$(wildcard $(LISPM_UI) $(LISPM_AUTH) $(LISPM_KERNEL) $(LISPM_AGENT)),-L $(dir))
-# The sources, in lisp/, in the order they require each other.
-ELS = $(addprefix lisp/,lispm-browser.el lispm-browser-places.el lispm-browser-hints.el \
-      lispm-browser-extensions.el lispm-browser-proxy.el)
-TOOLS = lisp/lispm-browser-tools.el
+SRC_DIRS := lisp $(sort $(patsubst %/,%,$(dir $(wildcard src/*/*.el))))
+LOAD_PATH = $(addprefix -L ,$(SRC_DIRS)) $(foreach dir,$(wildcard $(LISPM_UI) $(LISPM_UI)/src/* $(LISPM_AUTH) $(LISPM_KERNEL) $(LISPM_AGENT)),-L $(dir))
+# The sources, in the order they require each other.
+ELS = lisp/lispm-browser.el \
+      src/navigation/lispm-browser-places.el \
+      src/navigation/lispm-browser-hints.el \
+      src/extensions/lispm-browser-extensions.el \
+      src/network/lispm-browser-proxy.el
+TOOLS = src/agent/lispm-browser-tools.el
 
-.PHONY: all compile test webext webext-test clean
+.PHONY: all compile lint test webext webext-test clean
 
-all: compile test
+all: compile lint test
 
 # Warnings are errors: CI compiles with every supported Emacs.  The .elc
 # files are removed again, as they would shadow the sources of a checkout
@@ -21,13 +25,16 @@ all: compile test
 compile:
 	$(EMACS) -Q --batch $(LOAD_PATH) --eval "(setq byte-compile-error-on-warn t)" \
 	  -f batch-byte-compile $(ELS) $(if $(wildcard $(LISPM_AGENT)),$(TOOLS)); \
-	status=$$?; rm -f lisp/*.elc; exit $$status
+	status=$$?; rm -f lisp/*.elc src/*/*.elc; exit $$status
+
+lint:
+	$(EMACS) -Q --batch -L lisp -l test/lispm-browser-layout-lint-test.el -f ert-run-tests-batch-and-exit
 
 # Tests stub a few primitives; the code they test runs uncompiled, so the
 # native compiler need not build trampolines for them, which takes seconds.
 test:
 	$(EMACS) -Q --batch --eval '(setq native-comp-enable-subr-trampolines nil)' \
-	  $(LOAD_PATH) -l test/lispm-browser-test.el -f ert-run-tests-batch-and-exit
+	  $(LOAD_PATH) -l test/lispm-browser-test.el -l test/lispm-browser-layout-lint-test.el -f ert-run-tests-batch-and-exit
 
 # lispm-browser-extensions's module: Chrome extensions in the pages, on
 # macOS, in Swift.  lispm-browser builds it itself the first time an
@@ -40,4 +47,4 @@ webext-test:
 	cd native/lispm-browser-webext && swift test
 
 clean:
-	rm -f lisp/*.elc test/*.elc
+	rm -f lisp/*.elc src/*/*.elc test/*.elc

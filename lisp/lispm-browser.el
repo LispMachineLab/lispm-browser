@@ -57,6 +57,37 @@
 
 ;;; Code:
 
+;;;###autoload
+(let* ((file (or load-file-name buffer-file-name))
+       (dir (and file (file-name-directory file)))
+       (root (and dir (file-name-directory (directory-file-name dir))))
+       (src-dir (and root (expand-file-name "src" root))))
+  (when (and src-dir (file-directory-p src-dir))
+    (dolist (entry (directory-files src-dir t "\\`[^.]"))
+      (when (file-directory-p entry)
+        (add-to-list 'load-path entry)))))
+
+(eval-when-compile
+  (let* ((bc (bound-and-true-p byte-compile-current-file))
+         (file (or (and (stringp bc)
+                        (string= (file-name-nondirectory bc) "lispm-browser.el")
+                        bc)
+                   load-file-name buffer-file-name))
+         (dir (and file (file-name-directory file)))
+         (root (and dir (file-name-directory (directory-file-name dir))))
+         (src-dir (and root (expand-file-name "src" root))))
+    (when (and src-dir (file-directory-p src-dir))
+      (dolist (entry (directory-files src-dir t "\\`[^.]"))
+        (when (file-directory-p entry)
+          (add-to-list 'load-path entry))))))
+
+;;;###autoload (autoload 'lispm-browser-extensions "lispm-browser-extensions" "Open the browser's page of extensions, lispm://extensions." t)
+;;;###autoload (autoload 'lispm-browser-extensions-list "lispm-browser-extensions" "List the browser's Chrome extensions in a buffer." t)
+;;;###autoload (autoload 'lispm-browser-extensions-load-unpacked "lispm-browser-extensions" "Add an unpacked Chrome extension from DIRECTORY." t)
+;;;###autoload (autoload 'lispm-browser-extensions-press "lispm-browser-extensions" "Press the toolbar button of Chrome extension ID." t)
+;;;###autoload (autoload 'lispm-browser-extensions-store "lispm-browser-extensions" "Open the Chrome Web Store in a new browser tab." t)
+;;;###autoload (autoload 'lispm-browser-set-proxy "lispm-browser-proxy" "Make browser pages load through proxy URL, or directly when nil." t)
+
 (require 'browse-url)
 (require 'cl-lib)
 (require 'json)
