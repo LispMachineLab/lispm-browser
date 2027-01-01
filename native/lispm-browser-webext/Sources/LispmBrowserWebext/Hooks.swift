@@ -27,6 +27,56 @@ struct HookError: LocalizedError {
 @MainActor
 enum Hooks {
     private static var installed = false
+    private static let focusPatched = NSHashTable<WKUserContentController>.weakObjects()
+
+    /// Emacs's `src/nsxwidget.m` injects an `xwHasFocus()` that checks only
+    /// `INPUT` and `TEXTAREA`.  Clicking a `contenteditable` editor (such as
+    /// X's post composer) therefore makes `-[XwWebView keyDown:]` forward keys
+    /// to `EmacsView` while `XwWebView` is still first responder, leaking raw
+    /// Backspace (`U+007F`) into the editor as a tofu box instead of letting
+    /// WebKit handle `deleteBackward:`.
+    static let focusScript = """
+    (function () {
+      if (window.__lispmFocusPatched) return;
+      window.__lispmFocusPatched = true;
+      window.xwHasFocus = function xwHasFocus() {
+        var ae = document.activeElement;
+        while (ae) {
+          if (ae.shadowRoot && ae.shadowRoot.activeElement) {
+            ae = ae.shadowRoot.activeElement;
+            continue;
+          }
+          if (ae.tagName === 'IFRAME') {
+            try {
+              if (ae.contentDocument && ae.contentDocument.activeElement) {
+                ae = ae.contentDocument.activeElement;
+                continue;
+              }
+            } catch (e) {
+              return true;
+            }
+          }
+          break;
+        }
+        if (!ae) return false;
+        var name = ae.nodeName;
+        if (name === 'INPUT' || name === 'TEXTAREA' || ae.isContentEditable) {
+          return true;
+        }
+        var role = ae.getAttribute && ae.getAttribute('role');
+        return role === 'textbox' || role === 'searchbox' || role === 'combobox';
+      };
+    })();
+    """
+
+    static func installFocusFix(on view: WKWebView) {
+        let controller = view.configuration.userContentController
+        guard !focusPatched.contains(controller) else { return }
+        focusPatched.add(controller)
+        controller.addUserScript(WKUserScript(source: focusScript,
+                                              injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false))
+    }
 
     static func install() throws {
         guard !installed else { return }
@@ -54,7 +104,9 @@ enum Hooks {
             let made = original(this, selector, frame, configuration, xwidget)
             if let made {
                 MainActor.assumeIsolated {
-                    Host.shared?.adopt(Unmanaged<WKWebView>.fromOpaque(made).takeUnretainedValue())
+                    let webView = Unmanaged<WKWebView>.fromOpaque(made).takeUnretainedValue()
+                    Hooks.installFocusFix(on: webView)
+                    Host.shared?.adopt(webView)
                 }
             }
             return made

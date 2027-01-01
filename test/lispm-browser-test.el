@@ -383,6 +383,28 @@ which batch Emacs cannot make: the guard only compares them."
       (should-not (lispm-browser--xwidget-event-live-p)))
     (should (lispm-browser--xwidget-event-live-p ?a))))
 
+(ert-deftest lispm-browser-test-patches-focus-on-load ()
+  "On macOS, loading a live WebKit page injects the `xwHasFocus' override so
+`contenteditable' editors receive native keys instead of leaking Backspace."
+  (let* ((live (make-symbol "live"))
+         (killed (make-symbol "killed"))
+         (xwidget-list (list live))
+         (sent nil))
+    (cl-letf (((symbol-function 'xwidget-webkit-execute-script)
+               (lambda (xwidget script &optional _fun) (push (list xwidget script) sent))))
+      (let ((system-type 'darwin))
+        (lispm-browser--patch-focus `(xwidget-event load-changed ,live "load-finished"))
+        (lispm-browser--patch-focus `(xwidget-event load-changed ,live "load-committed"))
+        (lispm-browser--patch-focus `(xwidget-event load-changed ,live "load-started"))
+        (lispm-browser--patch-focus `(xwidget-event load-changed ,killed "load-finished"))
+        (should (= (length sent) 2))
+        (should (eq (caar sent) live))
+        (should (string-match-p "isContentEditable" (cadar sent))))
+      (setq sent nil)
+      (let ((system-type 'gnu/linux))
+        (lispm-browser--patch-focus `(xwidget-event load-changed ,live "load-finished"))
+        (should-not sent)))))
+
 (ert-deftest lispm-browser-test-keeps-killed-xwidgets ()
   "A killed buffer's xwidgets are kept from the garbage collector until a
 timer lets them go, and a buffer without xwidgets keeps nothing."
