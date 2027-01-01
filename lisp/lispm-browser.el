@@ -882,12 +882,63 @@ calls it only with a value, never for null or undefined."
 (declare-function lispm-browser-hints-setup "lispm-browser-hints" ())
 (declare-function lispm-browser-extensions-setup "lispm-browser-extensions" ())
 
+(defconst lispm-browser--focus-script
+  "(function () {
+  if (window.__lispmFocusPatched) return;
+  window.__lispmFocusPatched = true;
+  window.xwHasFocus = function xwHasFocus() {
+    var ae = document.activeElement;
+    while (ae) {
+      if (ae.shadowRoot && ae.shadowRoot.activeElement) {
+        ae = ae.shadowRoot.activeElement;
+        continue;
+      }
+      if (ae.tagName === 'IFRAME') {
+        try {
+          if (ae.contentDocument && ae.contentDocument.activeElement) {
+            ae = ae.contentDocument.activeElement;
+            continue;
+          }
+        } catch (e) {
+          return true;
+        }
+      }
+      break;
+    }
+    if (!ae) return false;
+    var name = ae.nodeName;
+    if (name === 'INPUT' || name === 'TEXTAREA' || ae.isContentEditable) {
+      return true;
+    }
+    var role = ae.getAttribute && ae.getAttribute('role');
+    return role === 'textbox' || role === 'searchbox' || role === 'combobox';
+  };
+})();"
+  "Script overriding Emacs's macOS `xwHasFocus' to include `contenteditable'
+editors, ARIA textboxes, shadow DOM inputs and iframe editors.
+Emacs's `src/nsxwidget.m' checks only INPUT and TEXTAREA, so clicking a
+`contenteditable' field forwards keys to `EmacsView' while `XwWebView' is
+still first responder, leaking Backspace (`U+007F') as a tofu box.")
+
+(defun lispm-browser--patch-focus (&optional event)
+  "Patch `xwHasFocus' on macOS once a WebKit page finishes loading.
+Fallback for pages created without `lispm-browser-webext', which injects
+the same script at document start."
+  (when (eq system-type 'darwin)
+    (let ((event (or event last-input-event)))
+      (when (and (eq (car-safe event) 'xwidget-event)
+                 (eq (nth 1 event) 'load-changed)
+                 (member (nth 3 event) '("load-committed" "load-finished"))
+                 (memq (nth 2 event) (bound-and-true-p xwidget-list)))
+        (lispm-browser-run-script (nth 2 event) lispm-browser--focus-script)))))
+
 (defun lispm-browser-setup-core ()
   "Make WebKit pages tabs, and keep closing them from crashing Emacs.
 `lispm-browser-setup' runs this, and sets the rest of the browser up."
   (add-hook 'xwidget-webkit-mode-hook #'lispm-browser--setup-tab)
   (add-hook 'kill-buffer-hook #'lispm-browser--keep-killed-xwidgets)
-  (advice-add 'xwidget-event-handler :before-while #'lispm-browser--xwidget-event-live-p))
+  (advice-add 'xwidget-event-handler :before-while #'lispm-browser--xwidget-event-live-p)
+  (advice-add 'xwidget-event-handler :after #'lispm-browser--patch-focus))
 
 (defun lispm-browser-setup (&optional keys)
   "Set the browser up: tabs, history and bookmarks, hints, extensions.
