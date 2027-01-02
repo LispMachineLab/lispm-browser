@@ -2,13 +2,14 @@
 #+startup: content
 
 #+HTML: <p align="center"><a href="https://github.com/LispMachineLab/lispm-browser/actions/workflows/test.yml"><img src="https://github.com/LispMachineLab/lispm-browser/actions/workflows/test.yml/badge.svg" alt="test" /></a></p>
+#+HTML: <p align="center"><a href="https://lispm.ai">Website</a> · <a href="https://github.com/LispMachineLab/lispm">LispM</a> · <a href="https://github.com/LispMachineLab/lispm-desktop">LispM Desktop</a> · <a href="https://github.com/LispMachineLab/lispm-ui">LispM UI</a></p>
 
 A WebKit browser for Emacs built with xwidgets: tabs, history and bookmarks, local file viewing,
 Vimium-style keyboard hints, a proxy, and, on macOS, Chrome extensions, wallets such as Rabby
 among them.  It also keeps Emacs on macOS from the crashes that closing pages and running their
 scripts could cause.  In code, the package and prefix are ~lispm-browser~.
 
-#+HTML: <p align="center"><img src="docs/screenshot.png" alt="LispM Browser running in GNU Emacs with three open tabs, page favicons, close buttons, and the extensions toolbar button" /></p>
+#+HTML: <table><tr><td align="center" width="50%"><img src="docs/screenshot.png" alt="LispM Browser running in GNU Emacs with three open tabs, page favicons, close buttons, and the extensions toolbar button" /><br /><sub><b>Tabs, favicons, and keyboard hints</b></sub></td><td align="center" width="50%"><img src="https://lispm.ai/assets/video/extensions.jpg" alt="Chrome extension Dark Reader running inside LispM Browser in GNU Emacs" /><br /><sub><b>Chrome Web Store extensions on macOS 15.4+</b></sub></td></tr></table>
 
 * The LispM projects
 
